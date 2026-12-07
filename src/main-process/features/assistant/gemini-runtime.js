@@ -45,6 +45,7 @@ function createGeminiRuntime() {
   const providerSettings = {
     openai: { apiKey: '', modelName: '' },
     anthropic: { apiKey: '', modelName: '' },
+    deepseek: { apiKey: '', modelName: '' },
     bedrock: { region: '', authMode: '', profile: '', accessKeyId: '', secretAccessKey: '', sessionToken: '', apiKey: '', modelId: '' }
   };
   let providerFallbackOrder = [];
@@ -116,6 +117,7 @@ function createGeminiRuntime() {
       openai: { ...providerSettings.openai },
       anthropic: { ...providerSettings.anthropic },
       bedrock: { ...providerSettings.bedrock },
+      deepseek: { ...providerSettings.deepseek },
       ollama: { baseUrl: activeOllamaBaseUrl, modelName: activeOllamaModel }
     };
   }

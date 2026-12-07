@@ -12,6 +12,7 @@
 //     anthropic: { apiKey, modelName },
 //     bedrock:   { region, authMode, profile, accessKeyId, secretAccessKey,
 //                  sessionToken, apiKey, modelId },
+//     deepseek:  { apiKey, modelName },
 //     ollama:    { baseUrl, modelName } }
 // ============================================================================
 
@@ -19,6 +20,7 @@ const GeminiService = require('./gemini-service');
 const OpenAIService = require('./openai-service');
 const AnthropicService = require('./anthropic-service');
 const BedrockService = require('./bedrock-service');
+const DeepSeekService = require('./deepseek-service');
 const OllamaService = require('./ollama-service');
 const { isAwsAuthReady } = require('../aws/credentials');
 const {
@@ -28,6 +30,7 @@ const {
   resolveOpenAIModel,
   resolveAnthropicModel,
   resolveBedrockModel,
+  resolveDeepSeekModel,
   getDefaultOllamaModel
 } = require('../../config');
 
@@ -126,6 +129,21 @@ const PROVIDER_DEFINITIONS = {
         programmingLanguage: s.programmingLanguage
       }),
     modelOf: (s) => resolveBedrockModel(s.bedrock?.modelId)
+  },
+  deepseek: {
+    isConfigured: (s) => str(s.deepseek?.apiKey).length > 0,
+    create: (s) =>
+      new DeepSeekService(str(s.deepseek?.apiKey), {
+        modelName: s.deepseek?.modelName,
+        programmingLanguage: s.programmingLanguage
+      }),
+    configure: (service, s) =>
+      service.updateConfiguration({
+        apiKey: str(s.deepseek?.apiKey),
+        modelName: s.deepseek?.modelName,
+        programmingLanguage: s.programmingLanguage
+      }),
+    modelOf: (s) => resolveDeepSeekModel(s.deepseek?.modelName)
   },
   ollama: {
     isConfigured: () => true,

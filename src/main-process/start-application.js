@@ -224,6 +224,10 @@ async function startApplication() {
       apiKey: appState.anthropicApiKey,
       modelName: appState.anthropicModel
     });
+    geminiRuntime.setProviderSettings('deepseek', {
+      apiKey: appState.deepseekApiKey,
+      modelName: appState.deepseekModel
+    });
     geminiRuntime.setProviderSettings('bedrock', {
       region: appState.bedrockRegion,
       authMode: appState.awsAuthMode,

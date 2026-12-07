@@ -111,6 +111,7 @@ function createSettingsHarness({ appState = {} } = {}) {
   const providerSettings = {
     openai: { apiKey: appState.openaiApiKey || '', modelName: '' },
     anthropic: { apiKey: appState.anthropicApiKey || '', modelName: '' },
+    deepseek: { apiKey: appState.deepseekApiKey || '', modelName: '' },
     bedrock: {
       region: '',
       authMode: '',
@@ -127,7 +128,7 @@ function createSettingsHarness({ appState = {} } = {}) {
     getActiveGeminiModel: () => 'gemini-x',
     getGeminiModels: () => ['gemini-x'],
     getDefaultGeminiModel: () => 'gemini-x',
-    getAiProviders: () => ['gemini', 'openai', 'anthropic', 'bedrock', 'ollama'],
+    getAiProviders: () => ['gemini', 'openai', 'anthropic', 'bedrock', 'deepseek', 'ollama'],
     getActiveModelName: () => 'gpt-x',
     isReady: () => true,
     getProviderSettings: (name) => providerSettings[name] || null,
@@ -186,6 +187,7 @@ const FULL_STATE = {
   assemblyAiApiKey: FAKE_ASSEMBLY_KEY,
   openaiApiKey: FAKE_OPENAI_KEY,
   anthropicApiKey: 'sk-ant-fake-key-0000',
+  deepseekApiKey: 'sk-deepseek-fake-key-1111',
   awsAuthMode: 'keys',
   awsAccessKeyId: FAKE_AWS_ACCESS_KEY,
   awsSecretAccessKey: FAKE_AWS_SECRET,
@@ -204,6 +206,7 @@ const ALL_FAKE_SECRETS = [
   FAKE_ASSEMBLY_KEY,
   FAKE_OPENAI_KEY,
   'sk-ant-fake-key-0000',
+  'sk-deepseek-fake-key-1111',
   FAKE_AWS_ACCESS_KEY,
   FAKE_AWS_SECRET,
   FAKE_AWS_TOKEN,
@@ -276,6 +279,7 @@ function baseSavePayload(overrides = {}) {
     geminiModel: 'gemini-x',
     openaiApiKey: '',
     anthropicApiKey: '',
+    deepseekApiKey: '',
     awsAuthMode: 'keys',
     awsAccessKeyId: '',
     awsSecretAccessKey: '',
@@ -294,7 +298,7 @@ test('save-settings clears every stored secret when the form explicitly sends bl
   assert.equal(result.success, true);
 
   const saved = savedPartials[savedPartials.length - 1];
-  for (const field of ['geminiApiKey', 'assemblyAiApiKey', 'openaiApiKey', 'anthropicApiKey',
+  for (const field of ['geminiApiKey', 'assemblyAiApiKey', 'openaiApiKey', 'anthropicApiKey', 'deepseekApiKey',
     'awsAccessKeyId', 'awsSecretAccessKey', 'awsSessionToken', 'bedrockApiKey']) {
     assert.equal(saved[field] || '', '', `${field}: explicit empty must clear`);
   }

@@ -8,6 +8,7 @@ const {
   getAiProviderLabel,
   getOpenAIModels,
   getAnthropicModels,
+  getDeepSeekModels,
   getBedrockModels,
   getDefaultBedrockRegion,
   getAwsAuthModes,
@@ -101,6 +102,9 @@ function registerSettingsIpc({
       anthropicApiKey: maskSecretValue(geminiRuntime.getProviderSettings('anthropic').apiKey),
       anthropicModel: geminiRuntime.getProviderSettings('anthropic').modelName,
       anthropicModels: getAnthropicModels(),
+      deepseekApiKey: maskSecretValue(geminiRuntime.getProviderSettings('deepseek').apiKey),
+      deepseekModel: geminiRuntime.getProviderSettings('deepseek').modelName,
+      deepseekModels: getDeepSeekModels(),
       bedrockRegion: geminiRuntime.getProviderSettings('bedrock').region,
       bedrockModelId: geminiRuntime.getProviderSettings('bedrock').modelId,
       bedrockModels: getBedrockModels(),
@@ -272,6 +276,10 @@ function registerSettingsIpc({
         apiKey: resolveSecretOnSave(settings.anthropicApiKey, storedState.anthropicApiKey),
         modelName: settings.anthropicModel
       });
+      const nextDeepseek = geminiRuntime.setProviderSettings('deepseek', {
+        apiKey: resolveSecretOnSave(settings.deepseekApiKey, storedState.deepseekApiKey),
+        modelName: settings.deepseekModel
+      });
       const nextAwsAuthMode = resolveAwsAuthMode(settings.awsAuthMode);
       const nextBedrock = geminiRuntime.setProviderSettings('bedrock', {
         region: settings.bedrockRegion,
@@ -305,6 +313,8 @@ function registerSettingsIpc({
         openaiModel: nextOpenai.modelName || null,
         anthropicApiKey: nextAnthropic.apiKey || null,
         anthropicModel: nextAnthropic.modelName || null,
+        deepseekApiKey: nextDeepseek.apiKey || null,
+        deepseekModel: nextDeepseek.modelName || null,
         bedrockRegion: nextBedrock.region || null,
         // Legacy Bedrock key fields: superseded by the shared AWS auth state,
         // cleared here so the one-time migration cannot resurrect them.

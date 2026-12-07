@@ -7,6 +7,7 @@ const PROVIDER_GROUP_IDS = {
     openai: 'openai-settings-group',
     anthropic: 'anthropic-settings-group',
     bedrock: 'bedrock-settings-group',
+    deepseek: 'deepseek-settings-group',
     ollama: 'ollama-settings-group'
 };
 
@@ -27,10 +28,14 @@ export function createSettingsPanelManager({
     settingsPanel,
     settingAiProvider,
     geminiSettingsGroup,
+    deepseekSettingsGroup,
     ollamaSettingsGroup,
     settingGeminiKey,
     toggleGeminiKeyVisibilityBtn,
     settingGeminiModel,
+    settingDeepSeekKey,
+    toggleDeepSeekKeyVisibilityBtn,
+    settingDeepSeekModel,
     settingProgrammingLanguage,
     settingOllamaBaseUrl,
     settingOllamaModel,
@@ -654,6 +659,29 @@ export function createSettingsPanelManager({
             : configuredModels[0];
     }
 
+    function populateDeepSeekModelOptions(models, selectedModel) {
+        if (!settingDeepSeekModel) {
+            return;
+        }
+
+        settingDeepSeekModel.innerHTML = '';
+
+        const configuredModels = Array.isArray(models) && models.length > 0
+            ? models
+            : ['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4'];
+
+        configuredModels.forEach((modelName) => {
+            const option = document.createElement('option');
+            option.value = modelName;
+            option.textContent = modelName;
+            settingDeepSeekModel.appendChild(option);
+        });
+
+        settingDeepSeekModel.value = configuredModels.includes(selectedModel)
+            ? selectedModel
+            : configuredModels[0];
+    }
+
     function populateProgrammingLanguageOptions(languages, selectedLanguage) {
         if (!settingProgrammingLanguage) {
             return;
@@ -732,6 +760,10 @@ export function createSettingsPanelManager({
                 if (byId('setting-bedrock-model')) byId('setting-bedrock-model').value = settings.bedrockModelId || settings.bedrockModels?.[0]?.id || '';
                 populateDatalist(byId('bedrock-model-options'), settings.bedrockModels);
 
+                // DeepSeek settings
+                if (settingDeepSeekKey) settingDeepSeekKey.value = settings.deepseekApiKey || '';
+                populateDeepSeekModelOptions(settings.deepseekModels, settings.deepseekModel || settings.deepseekModels?.[0]);
+
                 // Shared AWS credentials (Bedrock + Amazon Transcribe)
                 const awsAuthMode = settings.awsAuthMode || 'default';
                 if (byId('setting-aws-auth-mode')) byId('setting-aws-auth-mode').value = awsAuthMode;
@@ -804,6 +836,7 @@ export function createSettingsPanelManager({
         }
 
         setApiKeyFieldVisibility(settingGeminiKey, toggleGeminiKeyVisibilityBtn, 'Gemini', false);
+        setApiKeyFieldVisibility(settingDeepSeekKey, toggleDeepSeekKeyVisibilityBtn, 'DeepSeek', false);
         setApiKeyFieldVisibility(settingAssemblyKey, toggleAssemblyKeyVisibilityBtn, 'AssemblyAI', false);
 
         settingsPanel.classList.remove('hidden');
@@ -815,6 +848,7 @@ export function createSettingsPanelManager({
         }
 
         setApiKeyFieldVisibility(settingGeminiKey, toggleGeminiKeyVisibilityBtn, 'Gemini', false);
+        setApiKeyFieldVisibility(settingDeepSeekKey, toggleDeepSeekKeyVisibilityBtn, 'DeepSeek', false);
         setApiKeyFieldVisibility(settingAssemblyKey, toggleAssemblyKeyVisibilityBtn, 'AssemblyAI', false);
     }
 
@@ -853,6 +887,7 @@ export function createSettingsPanelManager({
             const settings = {
                 aiProvider,
                 geminiApiKey: settingGeminiKey ? settingGeminiKey.value.trim() : '',
+                deepseekApiKey: settingDeepSeekKey ? settingDeepSeekKey.value.trim() : '',
                 assemblyAiApiKey: settingAssemblyKey ? settingAssemblyKey.value.trim() : '',
                 geminiModel: settingGeminiModel ? settingGeminiModel.value : '',
                 providerFallback: [byId('setting-provider-fallback')?.value]
@@ -861,6 +896,7 @@ export function createSettingsPanelManager({
                 openaiModel: byId('setting-openai-model')?.value || '',
                 anthropicApiKey: byId('setting-anthropic-key')?.value.trim() || '',
                 anthropicModel: byId('setting-anthropic-model')?.value || '',
+                deepseekModel: settingDeepSeekModel ? settingDeepSeekModel.value : '',
                 bedrockRegion: byId('setting-bedrock-region')?.value.trim() || '',
                 bedrockModelId: byId('setting-bedrock-model')?.value.trim() || '',
                 awsAuthMode: byId('setting-aws-auth-mode')?.value || 'default',
@@ -900,6 +936,7 @@ export function createSettingsPanelManager({
     }
 
     bindApiKeyVisibilityToggle(settingGeminiKey, toggleGeminiKeyVisibilityBtn, 'Gemini');
+    bindApiKeyVisibilityToggle(settingDeepSeekKey, toggleDeepSeekKeyVisibilityBtn, 'DeepSeek');
     bindApiKeyVisibilityToggle(settingAssemblyKey, toggleAssemblyKeyVisibilityBtn, 'AssemblyAI');
     bindApiKeyVisibilityToggle(byId('setting-openai-key'), byId('toggle-openai-key-visibility'), 'OpenAI');
     bindApiKeyVisibilityToggle(byId('setting-anthropic-key'), byId('toggle-anthropic-key-visibility'), 'Anthropic');

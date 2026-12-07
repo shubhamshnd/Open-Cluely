@@ -9,7 +9,7 @@ const { getAiProviders } = require('../src/config');
 const { assertProvider } = require('../src/services/ai/provider-contract');
 
 test('registry defines exactly the configured providers', () => {
-  assert.deepEqual(getAiProviders(), ['gemini', 'openai', 'anthropic', 'bedrock', 'ollama']);
+  assert.deepEqual(getAiProviders(), ['gemini', 'openai', 'anthropic', 'bedrock', 'deepseek', 'ollama']);
   assert.deepEqual(Object.keys(PROVIDER_DEFINITIONS).sort(), [...getAiProviders()].sort());
 });
 

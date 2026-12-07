@@ -240,6 +240,7 @@
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic</option>
             <option value="bedrock">Amazon Bedrock</option>
+            <option value="deepseek">DeepSeek</option>
             <option value="ollama">Ollama (Local)</option>
           </select>
         </div>
@@ -308,6 +309,20 @@
             <datalist id="bedrock-model-options"></datalist>
           </div>
           <div class="settings-helper-text">Bedrock signs in with the shared AWS credentials below.</div>
+        </div>
+        <div id="deepseek-settings-group" class="hidden">
+          <div class="settings-group">
+            <label class="settings-label">DeepSeek API Key</label>
+            <div class="settings-input-row">
+              <input type="password" id="setting-deepseek-key" class="settings-input" placeholder="sk-..." autocomplete="off" />
+              <button type="button" id="toggle-deepseek-key-visibility" class="settings-input-toggle" aria-label="Show DeepSeek API key" aria-pressed="false">Show</button>
+            </div>
+            <div class="settings-helper-text">Uses DeepSeek's API (https://api.deepseek.com). Text-only: screenshots are read via OCR.</div>
+          </div>
+          <div class="settings-group">
+            <label class="settings-label">DeepSeek Model</label>
+            <select id="setting-deepseek-model" class="settings-input"></select>
+          </div>
         </div>
         <div id="ollama-settings-group" class="hidden">
           <div class="settings-group">

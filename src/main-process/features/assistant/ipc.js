@@ -1,4 +1,4 @@
-﻿const { getAiProviderLabel } = require('../../../config');
+const { getAiProviderLabel } = require('../../../config');
 const { redactSecretsInText } = require('../../../services/state/secret-masking');
 
 function registerAssistantIpc({
@@ -28,7 +28,7 @@ function registerAssistantIpc({
     if (!service || service.supportsImages !== false || String(currentOcrText || '').trim()) {
       return currentOcrText;
     }
-    const extracted = await ocrService.extractTextFromEntries(entries);
+    const extracted = await safeExtractOcrText(entries);
     if (!String(extracted || '').trim()) {
       throw new Error(TEXT_ONLY_NO_TEXT_ERROR);
     }
@@ -56,12 +56,23 @@ function registerAssistantIpc({
     return result;
   }
 
+  // OCR is a best-effort helper: a failure must not abort the AI request.
+  async function safeExtractOcrText(entries) {
+    try {
+      return await ocrService.extractTextFromEntries(entries);
+    } catch (error) {
+      console.warn('OCR text extraction failed, proceeding without OCR text:', error.message);
+      return '';
+    }
+  }
+
   function getAllKeysUnavailableMessage() {
     return 'All configured Gemini API keys are currently unavailable (quota exhausted or invalid). Please wait and try again later.';
   }
 
   function mapGeminiErrorMessage(error, fallbackPrefix = 'Request failed') {
-    const message = String(error?.message || '');
+    const causeMessage = error?.cause?.message ? ` (${error.cause.message})` : '';
+    const message = `${String(error?.message || '')}${causeMessage}`;
     const normalizedMessage = message.toLowerCase();
 
     if (message === TEXT_ONLY_NO_TEXT_ERROR) {
@@ -85,6 +96,7 @@ function registerAssistantIpc({
       normalizedMessage.includes('api key not valid') ||
       normalizedMessage.includes('invalid api key') ||
       normalizedMessage.includes('api_key_invalid') ||
+      normalizedMessage.includes('authentication fails') ||
       normalizedMessage.includes('permission denied') ||
       normalizedMessage.includes('permission_denied') ||
       normalizedMessage.includes('unauthorized') ||
@@ -98,18 +110,34 @@ function registerAssistantIpc({
 
     if (
       normalizedMessage.includes('quota') ||
+      normalizedMessage.includes('insufficient balance') ||
+      normalizedMessage.includes('insufficient_quota') ||
+      normalizedMessage.includes('402') ||
+      normalizedMessage.includes('429') ||
       normalizedMessage.includes('daily request limit') ||
       normalizedMessage.includes('exceeded your current quota')
     ) {
-      return 'API quota exceeded. Please try again later.';
+      return `API quota/balance limit reached (${message}).`;
     }
 
-    if (normalizedMessage.includes('network') || normalizedMessage.includes('fetch')) {
-      return 'Network error. Please check your internet connection.';
+    if (
+      normalizedMessage.includes('404') ||
+      normalizedMessage.includes('not found') ||
+      normalizedMessage.includes('model not exist') ||
+      normalizedMessage.includes('is not found for api version')
+    ) {
+      return `Selected AI model is unavailable (${message}). Try selecting a different model in Settings.`;
     }
 
-    if (normalizedMessage.includes('model')) {
-      return 'AI model error. Please try a different model.';
+    if (
+      normalizedMessage.includes('fetch failed') ||
+      normalizedMessage.includes('enotfound') ||
+      normalizedMessage.includes('econnreset') ||
+      normalizedMessage.includes('etimedout') ||
+      normalizedMessage.includes('socket hang up') ||
+      normalizedMessage.includes('network error')
+    ) {
+      return `Network connection error: ${message}`;
     }
 
     return message ? `${fallbackPrefix}: ${message}` : fallbackPrefix;
@@ -166,7 +194,7 @@ function registerAssistantIpc({
 
       const textOnly = !geminiRuntime.activeSupportsImages();
       let ocrText = geminiRuntime.getActiveAiProvider() === 'gemini' || textOnly
-        ? await ocrService.extractTextFromEntries(entries)
+        ? await safeExtractOcrText(entries)
         : '';
 
       if (textOnly && !String(ocrText || '').trim()) {
@@ -305,7 +333,7 @@ function registerAssistantIpc({
           usedScreenshotCount = imageParts.length;
           const textOnly = !geminiRuntime.activeSupportsImages();
           let ocrText = geminiRuntime.getActiveAiProvider() === 'gemini' || textOnly
-            ? await ocrService.extractTextFromEntries(entries)
+            ? await safeExtractOcrText(entries)
             : '';
 
           if (textOnly && !String(ocrText || '').trim()) {
@@ -425,7 +453,7 @@ function registerAssistantIpc({
 
       const suggestions = await runWithFallback('suggest', (geminiService) => {
         if (!geminiService || !geminiService.ready()) {
-          throw new Error('Gemini service not initialized');
+          throw new Error('AI service not initialized');
         }
 
         return geminiService.suggestResponse(contextPrompt, {
@@ -461,7 +489,7 @@ function registerAssistantIpc({
 
       const notes = await runWithFallback('notes', (geminiService) => {
         if (!geminiService || !geminiService.ready()) {
-          throw new Error('Gemini service not initialized');
+          throw new Error('AI service not initialized');
         }
 
         return geminiService.generateMeetingNotes({
@@ -488,7 +516,7 @@ function registerAssistantIpc({
 
       const email = await runWithFallback(null, (geminiService) => {
         if (!geminiService || !geminiService.ready()) {
-          throw new Error('Gemini service not initialized');
+          throw new Error('AI service not initialized');
         }
 
         return geminiService.generateFollowUpEmail();
@@ -510,7 +538,7 @@ function registerAssistantIpc({
 
       const answer = await runWithFallback(null, (geminiService) => {
         if (!geminiService || !geminiService.ready()) {
-          throw new Error('Gemini service not initialized');
+          throw new Error('AI service not initialized');
         }
 
         return geminiService.answerQuestion(question);
@@ -541,7 +569,7 @@ function registerAssistantIpc({
 
       const insights = await runWithFallback('insights', (geminiService) => {
         if (!geminiService || !geminiService.ready()) {
-          throw new Error('Gemini service not initialized');
+          throw new Error('AI service not initialized');
         }
 
         return geminiService.getConversationInsights({
