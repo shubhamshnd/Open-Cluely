@@ -1,16 +1,12 @@
 const GeminiService = require('../../../services/ai/gemini-service');
-const OllamaService = require('../../../services/ai/ollama-service');
-const DeepSeekService = require('../../../services/ai/deepseek-service');
+const { createProviderRegistry } = require('../../../services/ai/provider-registry');
+const { runWithFallback } = require('../../../services/ai/provider-fallback');
 const {
   resolveAiProvider,
   getAiProviders,
   getDefaultAiProvider,
   getDefaultOllamaBaseUrl,
   getDefaultOllamaModel,
-  getDefaultDeepSeekBaseUrl,
-  getDeepSeekModels,
-  getDefaultDeepSeekModel,
-  resolveDeepSeekModel,
   resolveGeminiModel,
   resolveProgrammingLanguage,
   getGeminiModels,
@@ -43,15 +39,24 @@ function normalizeGeminiApiKeys(keys) {
 
 function createGeminiRuntime() {
   let geminiService = null;
-  let ollamaService = null;
-  let deepseekService = null;
+  const providerRegistry = createProviderRegistry();
+  // Settings for the non-Gemini providers (keys/models live in app state and
+  // are pushed in via setProviderSettings). Gemini keeps its own key rotation.
+  const providerSettings = {
+    openai: { apiKey: '', modelName: '' },
+    anthropic: { apiKey: '', modelName: '' },
+    deepseek: { apiKey: '', modelName: '' },
+    bedrock: { region: '', authMode: '', profile: '', accessKeyId: '', secretAccessKey: '', sessionToken: '', apiKey: '', modelId: '' }
+  };
+  let providerFallbackOrder = [];
   let activeAiProvider = getDefaultAiProvider();
+  // Conversation history waiting to move to the next active provider's
+  // service (see setActiveAiProvider).
+  let pendingHistoryCarryover = null;
   let activeGeminiModel = getDefaultGeminiModel();
   let activeProgrammingLanguage = getDefaultProgrammingLanguage();
   let activeOllamaBaseUrl = getDefaultOllamaBaseUrl();
   let activeOllamaModel = getDefaultOllamaModel();
-  let activeDeepSeekApiKey = '';
-  let activeDeepSeekModel = getDefaultDeepSeekModel();
   let geminiApiKeys = [];
   let activeApiKeyIndex = 0;
   let activeKeyIndexChangeHandler = null;
@@ -101,22 +106,47 @@ function createGeminiRuntime() {
     return geminiApiKeys[activeApiKeyIndex] || '';
   }
 
-  function hasGeminiApiKeys() {
+  function hasApiKeys() {
     return geminiApiKeys.length > 0;
   }
 
-  function hasDeepSeekApiKey() {
-    return Boolean(activeDeepSeekApiKey && activeDeepSeekApiKey.trim().length > 0);
+  function buildRegistrySettings() {
+    return {
+      programmingLanguage: activeProgrammingLanguage,
+      gemini: { apiKey: getActiveApiKey(), modelName: activeGeminiModel },
+      openai: { ...providerSettings.openai },
+      anthropic: { ...providerSettings.anthropic },
+      bedrock: { ...providerSettings.bedrock },
+      deepseek: { ...providerSettings.deepseek },
+      ollama: { baseUrl: activeOllamaBaseUrl, modelName: activeOllamaModel }
+    };
   }
 
-  function hasApiKeys() {
-    if (activeAiProvider === 'ollama') {
-      return true;
+  // Provider-agnostic readiness gate; replaces the Gemini-only hasApiKeys()
+  // check in assistant IPC and the mobile server.
+  function isReady(providerName = activeAiProvider) {
+    return providerRegistry.isReady(providerName, buildRegistrySettings());
+  }
+
+  function setProviderSettings(providerName, values = {}) {
+    if (!providerSettings[providerName]) {
+      throw new Error(`No configurable settings for provider "${providerName}".`);
     }
-    if (activeAiProvider === 'deepseek') {
-      return hasDeepSeekApiKey();
+    for (const key of Object.keys(providerSettings[providerName])) {
+      if (values[key] !== undefined) {
+        providerSettings[providerName][key] = String(values[key] ?? '').trim();
+      }
     }
-    return hasGeminiApiKeys();
+    return { ...providerSettings[providerName] };
+  }
+
+  function getProviderSettings(providerName) {
+    return providerSettings[providerName] ? { ...providerSettings[providerName] } : null;
+  }
+
+  // Model id for the "Provider · model" label in the top bar.
+  function getActiveModelName() {
+    return providerRegistry.getModel(activeAiProvider, buildRegistrySettings());
   }
 
   function initializeGeminiService(
@@ -154,7 +184,7 @@ function createGeminiRuntime() {
       }
 
       console.log('Gemini AI Service initialized successfully');
-      return geminiService;
+      return applyHistoryCarryover(geminiService);
     } catch (error) {
       geminiService = null;
       console.error('Failed to initialize Gemini AI Service:', error);
@@ -162,54 +192,10 @@ function createGeminiRuntime() {
     }
   }
 
-  function initializeDeepSeekService(
-    apiKey = activeDeepSeekApiKey,
-    modelName = activeDeepSeekModel,
-    programmingLanguage = activeProgrammingLanguage
-  ) {
-    activeDeepSeekApiKey = String(apiKey || '').trim();
-    activeDeepSeekModel = resolveDeepSeekModel(modelName);
-    activeProgrammingLanguage = resolveProgrammingLanguage(programmingLanguage);
-
-    try {
-      if (!activeDeepSeekApiKey) {
-        console.error('DeepSeek API key not configured in app settings');
-        deepseekService = null;
-        return null;
-      }
-
-      console.log(
-        'Initializing DeepSeek AI Service with model and language:',
-        activeDeepSeekModel,
-        activeProgrammingLanguage
-      );
-
-      if (deepseekService) {
-        deepseekService.updateConfiguration({
-          apiKey: activeDeepSeekApiKey,
-          modelName: activeDeepSeekModel,
-          programmingLanguage: activeProgrammingLanguage
-        });
-      } else {
-        deepseekService = new DeepSeekService(activeDeepSeekApiKey, {
-          modelName: activeDeepSeekModel,
-          programmingLanguage: activeProgrammingLanguage
-        });
-      }
-
-      console.log('DeepSeek AI Service initialized successfully');
-      return deepseekService;
-    } catch (error) {
-      deepseekService = null;
-      console.error('Failed to initialize DeepSeek AI Service:', error);
-      return null;
-    }
-  }
-
   function setKeys(apiKeys, preferredIndex = 0) {
     geminiApiKeys = normalizeGeminiApiKeys(apiKeys);
 
-    if (!hasGeminiApiKeys()) {
+    if (!hasApiKeys()) {
       setActiveApiKeyIndex(0);
       geminiService = null;
       return {
@@ -233,7 +219,7 @@ function createGeminiRuntime() {
   }
 
   function switchToNextKey() {
-    if (!hasGeminiApiKeys()) {
+    if (!hasApiKeys()) {
       return {
         switched: false,
         activeApiKeyIndex,
@@ -319,20 +305,49 @@ function createGeminiRuntime() {
     );
   }
 
-  async function executeWithKeyFailover(operation) {
+  // Optional fallback list (app state `providerFallback`). Empty = none.
+  function setProviderFallback(list) {
+    providerFallbackOrder = (Array.isArray(list) ? list : [])
+      .map((name) => String(name || '').trim().toLowerCase())
+      .filter((name, index, all) => getAiProviders().includes(name) && all.indexOf(name) === index);
+    return [...providerFallbackOrder];
+  }
+
+  function getProviderFallback() {
+    return [...providerFallbackOrder];
+  }
+
+  // Runs `operation` on the active provider. When a fallback list is set and
+  // the active provider fails with an auth, quota, timeout, or connection
+  // error, tries the next READY provider and reports the switch through
+  // options.onProviderSwitch({ from, to, reason, notice }).
+  async function executeWithKeyFailover(operation, options = {}) {
     if (typeof operation !== 'function') {
       throw new Error('AI failover operation must be a function.');
     }
 
-    // For Ollama, no key failover — just execute directly
-    if (activeAiProvider === 'ollama') {
-      if (!ollamaService) {
-        initializeOllamaService();
+    const order = [activeAiProvider, ...providerFallbackOrder];
+    if (order.length === 1) {
+      return executeOnProvider(activeAiProvider, operation);
+    }
+
+    return runWithFallback({
+      order,
+      isReady: (name) => isReady(name),
+      run: (name) => executeOnProvider(name, operation),
+      onSwitch: options.onProviderSwitch
+    });
+  }
+
+  async function executeOnProvider(providerName, operation) {
+    // Non-Gemini providers have no key rotation — resolve via the registry.
+    if (providerName !== 'gemini') {
+      const service = providerRegistry.getService(providerName, buildRegistrySettings());
+      if (!service) {
+        throw new Error(`${providerName} is not configured. Add its credentials in Settings.`);
       }
-      if (!ollamaService) {
-        throw new Error('Ollama service not available. Check that Ollama is running.');
-      }
-      return await operation(ollamaService, {
+      return await operation(service, {
+        provider: providerName,
         activeApiKeyIndex: 0,
         activeApiKey: '',
         attempt: 1,
@@ -340,26 +355,7 @@ function createGeminiRuntime() {
       });
     }
 
-    // For DeepSeek, execute using configured DeepSeek service
-    if (activeAiProvider === 'deepseek') {
-      if (!hasDeepSeekApiKey()) {
-        throw new Error('No DeepSeek API key configured. Add it in Settings.');
-      }
-      if (!deepseekService || deepseekService.apiKey !== activeDeepSeekApiKey) {
-        initializeDeepSeekService(activeDeepSeekApiKey, activeDeepSeekModel, activeProgrammingLanguage);
-      }
-      if (!deepseekService) {
-        throw new Error('DeepSeek service not available. Check your API key in Settings.');
-      }
-      return await operation(deepseekService, {
-        activeApiKeyIndex: 0,
-        activeApiKey: activeDeepSeekApiKey,
-        attempt: 1,
-        totalKeys: 1
-      });
-    }
-
-    if (!hasGeminiApiKeys()) {
+    if (!hasApiKeys()) {
       throw new Error('No Gemini API key configured. Add it in Settings.');
     }
 
@@ -380,6 +376,7 @@ function createGeminiRuntime() {
 
       try {
         return await operation(geminiService, {
+          provider: 'gemini',
           activeApiKeyIndex,
           activeApiKey,
           attempt: attemptedKeys + 1,
@@ -419,46 +416,58 @@ function createGeminiRuntime() {
     activeProgrammingLanguage = resolveProgrammingLanguage(programmingLanguage);
 
     try {
-      console.log(
-        'Initializing Ollama AI Service with model and language:',
-        activeOllamaModel,
-        activeProgrammingLanguage
-      );
-
-      if (ollamaService) {
-        ollamaService.updateConfiguration({
-          baseUrl: activeOllamaBaseUrl,
-          modelName: activeOllamaModel,
-          programmingLanguage: activeProgrammingLanguage
-        });
-      } else {
-        ollamaService = new OllamaService({
-          baseUrl: activeOllamaBaseUrl,
-          modelName: activeOllamaModel,
-          programmingLanguage: activeProgrammingLanguage
-        });
-      }
-
-      console.log('Ollama AI Service initialized successfully');
-      return ollamaService;
+      return applyHistoryCarryover(providerRegistry.getService('ollama', buildRegistrySettings()));
     } catch (error) {
-      ollamaService = null;
+      providerRegistry.reset('ollama');
       console.error('Failed to initialize Ollama AI Service:', error);
       return null;
     }
   }
 
   function initializeAiService() {
-    if (activeAiProvider === 'ollama') {
-      return initializeOllamaService(activeOllamaBaseUrl, activeOllamaModel, activeProgrammingLanguage);
+    if (activeAiProvider === 'gemini') {
+      return initializeGeminiService(getActiveApiKey(), activeGeminiModel, activeProgrammingLanguage);
     }
-    if (activeAiProvider === 'deepseek') {
-      return initializeDeepSeekService(activeDeepSeekApiKey, activeDeepSeekModel, activeProgrammingLanguage);
+    try {
+      return applyHistoryCarryover(providerRegistry.getService(activeAiProvider, buildRegistrySettings()));
+    } catch (error) {
+      providerRegistry.reset(activeAiProvider);
+      console.error(`Failed to initialize ${activeAiProvider} AI Service:`, error);
+      return null;
     }
-    return initializeGeminiService(getActiveApiKey(), activeGeminiModel, activeProgrammingLanguage);
+  }
+
+  // The STT history manager writes transcript lines into the ACTIVE service's
+  // conversationHistory. That history belongs to the conversation, not to the
+  // provider: on a provider switch it is carried over, or the consumers that
+  // read service history (answer-question, follow-up email, getContextString)
+  // would lose the transcript the moment Settings is saved with a different
+  // provider. A target service that already has history keeps its own.
+  function applyHistoryCarryover(service) {
+    const pending = pendingHistoryCarryover;
+    pendingHistoryCarryover = null;
+    if (
+      service &&
+      pending &&
+      Array.isArray(service.conversationHistory) &&
+      service.conversationHistory.length === 0
+    ) {
+      const cap = Number.isFinite(service.maxHistoryLength) ? service.maxHistoryLength : 20;
+      service.conversationHistory = pending.slice(-cap);
+      console.log(`Carried ${service.conversationHistory.length} conversation history entries across the AI provider switch`);
+    }
+    return service;
   }
 
   function setActiveAiProvider(providerName) {
+    const previousService = getService();
+    if (
+      previousService &&
+      Array.isArray(previousService.conversationHistory) &&
+      previousService.conversationHistory.length > 0
+    ) {
+      pendingHistoryCarryover = [...previousService.conversationHistory];
+    }
     activeAiProvider = resolveAiProvider(providerName);
     return activeAiProvider;
   }
@@ -485,36 +494,29 @@ function createGeminiRuntime() {
     return activeOllamaModel;
   }
 
-  function setActiveDeepSeekApiKey(apiKey) {
-    activeDeepSeekApiKey = String(apiKey || '').trim();
-    return activeDeepSeekApiKey;
-  }
-
-  function getActiveDeepSeekApiKey() {
-    return activeDeepSeekApiKey;
-  }
-
-  function setActiveDeepSeekModel(modelName) {
-    activeDeepSeekModel = resolveDeepSeekModel(modelName);
-    return activeDeepSeekModel;
-  }
-
-  function getActiveDeepSeekModel() {
-    return activeDeepSeekModel;
-  }
-
   function getService() {
-    if (activeAiProvider === 'ollama') {
-      return ollamaService;
+    if (activeAiProvider === 'gemini') {
+      return geminiService;
     }
-    if (activeAiProvider === 'deepseek') {
-      return deepseekService;
-    }
-    return geminiService;
+    return providerRegistry.peek(activeAiProvider);
   }
 
   function getActiveGeminiModel() {
     return activeGeminiModel;
+  }
+
+  // True when the active model accepts image input. Unknown/unready services
+  // are treated as vision-capable so the normal "not configured" error wins.
+  function activeSupportsImages() {
+    let service = getService();
+    if (!service) {
+      try {
+        service = initializeAiService();
+      } catch (_error) {
+        service = null;
+      }
+    }
+    return service ? service.supportsImages !== false : true;
   }
 
   function getActiveProgrammingLanguage() {
@@ -538,13 +540,16 @@ function createGeminiRuntime() {
   return {
     initializeGeminiService,
     initializeOllamaService,
-    initializeDeepSeekService,
     initializeAiService,
     setKeys,
     getApiKeys,
     hasApiKeys,
-    hasGeminiApiKeys,
-    hasDeepSeekApiKey,
+    isReady,
+    setProviderFallback,
+    getProviderFallback,
+    setProviderSettings,
+    getProviderSettings,
+    getActiveModelName,
     getActiveApiKey,
     getActiveApiKeyIndex: () => activeApiKeyIndex,
     switchToNextKey,
@@ -552,6 +557,7 @@ function createGeminiRuntime() {
     isAllKeysUnavailableError,
     setActiveKeyIndexChangeHandler,
     getService,
+    activeSupportsImages,
     getAiProviders,
     getDefaultAiProvider,
     getActiveAiProvider,
@@ -566,13 +572,6 @@ function createGeminiRuntime() {
     setActiveOllamaBaseUrl,
     getActiveOllamaModel,
     setActiveOllamaModel,
-    getDefaultDeepSeekBaseUrl,
-    getDeepSeekModels,
-    getDefaultDeepSeekModel,
-    getActiveDeepSeekApiKey,
-    setActiveDeepSeekApiKey,
-    getActiveDeepSeekModel,
-    setActiveDeepSeekModel,
     getProgrammingLanguages,
     getDefaultProgrammingLanguage,
     getActiveProgrammingLanguage,
